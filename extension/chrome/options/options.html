@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>OpenDownloader Options</title>
+  <link rel="stylesheet" href="options.css">
+</head>
+<body>
+  <div class="container">
+    <h1>OpenDownloader Options</h1>
+    
+    <div class="section">
+      <h2>General</h2>
+      
+      <div class="option">
+        <label>
+          <input type="checkbox" id="auto-intercept" />
+          Auto intercept downloads
+        </label>
+        <p class="description">Automatically intercept downloads and send them to OpenDownloader</p>
+      </div>
+      
+      <div class="option">
+        <label>
+          <input type="checkbox" id="show-notifications" />
+          Show notifications
+        </label>
+        <p class="description">Show browser notifications when downloads complete or fail</p>
+      </div>
+    </div>
+    
+    <div class="section">
+      <h2>Native Host</h2>
+      
+      <div class="option">
+        <label>Host Name</label>
+        <input type="text" id="host-name" value="com.opendownloader.app" readonly />
+        <p class="description">The native messaging host name for OpenDownloader</p>
+      </div>
+    </div>
+    
+    <div class="section">
+      <h2>Download Extensions</h2>
+      <p class="description">File extensions that will be intercepted by OpenDownloader</p>
+      <textarea id="extensions" rows="4"></textarea>
+    </div>
+    
+    <div class="actions">
+      <button id="save-btn">Save Changes</button>
+      <button id="reset-btn">Reset to Defaults</button>
+    </div>
+    
+    <div class="status" id="status"></div>
+  </div>
+  
+  <script src="options.js"></script>
+</body>
+</html>

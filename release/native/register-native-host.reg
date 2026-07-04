@@ -1,0 +1,11 @@
+Windows Registry Editor Version 5.00
+
+; OpenDownloader Native Messaging Host 注册表配置
+; 将以下路径替换为实际的 opendownloader-manifest.json 所在位置
+
+[HKEY_CURRENT_USER\Software\Google\Chrome\NativeMessagingHosts\com.opendownloader.app]
+@="C:\\DM\\OpenDownloader\\release\\native\\opendownloader-manifest.json"
+
+; Edge 浏览器支持（基于 Chromium）
+[HKEY_CURRENT_USER\Software\Microsoft\Edge\NativeMessagingHosts\com.opendownloader.app]
+@="C:\\DM\\OpenDownloader\\release\\native\\opendownloader-manifest.json"

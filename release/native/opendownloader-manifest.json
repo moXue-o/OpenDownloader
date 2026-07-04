@@ -1,0 +1,9 @@
+{
+    "name": "com.opendownloader.app",
+    "description": "OpenDownloader Native Messaging Host",
+    "path": "C:\\DM\\OpenDownloader\\release\\dist\\opendownloader.exe",
+    "type": "stdio",
+    "allowed_origins": [
+        "chrome-extension://*/"
+    ]
+}

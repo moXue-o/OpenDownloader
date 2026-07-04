@@ -1,0 +1,35 @@
+app:
+  name: OpenDownloader
+  version: 1.0.0
+  api_port: 18080
+
+download:
+  max_concurrent: 3
+  max_workers: 16
+  buffer_size: 32768
+  download_dir: ./downloads
+  connect_timeout: 30s
+  read_timeout: 5m
+  max_retries: 3
+  follow_redirect: true
+
+tui:
+  theme: default
+  refresh_rate: 100ms
+
+chrome:
+  enabled: true
+  native_host: com.opendownloader.app
+  auto_intercept: true
+
+log:
+  level: info
+  format: console
+  output: ./logs/opendownloader.log
+  max_size: 100
+  max_backups: 5
+  max_age: 30
+
+database:
+  type: sqlite
+  path: ./data/opendownloader.db
