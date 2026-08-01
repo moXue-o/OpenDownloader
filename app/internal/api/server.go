@@ -106,6 +106,10 @@ func (s *Server) handleAddTask(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "url is required", http.StatusBadRequest)
 		return
 	}
+	if !utils.IsValidURL(req.URL) {
+		http.Error(w, "invalid url: must be a valid http/https link", http.StatusBadRequest)
+		return
+	}
 	filename := req.FileName
 	if filename == "" {
 		filename = utils.FilenameFromURL(req.URL)
@@ -117,7 +121,7 @@ func (s *Server) handleAddTask(w http.ResponseWriter, r *http.Request) {
 		URL:         req.URL,
 		Filename:    filename,
 		DisplayName: filename,
-		Status:      types.StatusPending,
+		Status:      types.StatusConnecting,
 		Threads:     16,
 	}
 	if err := s.scheduler.Submit(task); err != nil {

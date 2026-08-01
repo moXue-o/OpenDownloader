@@ -29,79 +29,79 @@ function Test-CommandExists {
 }
 
 function Check-Deps {
-    Write-Log "检查构建依赖..."
+    Write-Log "Checking build dependencies..."
 
     if (-not (Test-CommandExists "go")) {
-        Write-Log "错误: Go 未安装或未添加到 PATH" -Level "ERROR"
-        Write-Log "请从 https://go.dev/dl/ 下载并安装 Go 1.21+" -Level "WARN"
+        Write-Log "Error: Go is not installed or not in PATH" -Level "ERROR"
+        Write-Log "Please download and install Go 1.21+ from https://go.dev/dl/" -Level "WARN"
         $script:EXIT_CODE = 1
         return $false
     }
 
     $goVersion = go version
-    Write-Log "Go 版本: $goVersion"
+    Write-Log "Go version: $goVersion"
 
     $goMajor = [int]($goVersion -replace '.*go(\d+)\.(\d+).*', '$1')
     $goMinor = [int]($goVersion -replace '.*go(\d+)\.(\d+).*', '$2')
     if ($goMajor -lt 1 -or ($goMajor -eq 1 -and $goMinor -lt 21)) {
-        Write-Log "警告: Go 版本低于 1.21，可能存在兼容性问题" -Level "WARN"
+        Write-Log "Warning: Go version below 1.21 may have compatibility issues" -Level "WARN"
     }
 
     if (-not (Test-CommandExists "git")) {
-        Write-Log "警告: Git 未安装，版本号将使用 'unknown'" -Level "WARN"
+        Write-Log "Warning: Git not installed, version will be 'unknown'" -Level "WARN"
     }
 
     if (-not (Test-Path (Join-Path $APP_DIR "go.mod"))) {
-        Write-Log "错误: 未找到 go.mod，当前不是 Go 项目" -Level "ERROR"
+        Write-Log "Error: go.mod not found, not a Go project" -Level "ERROR"
         $script:EXIT_CODE = 1
         return $false
     }
 
-    Write-Log "依赖检查完成"
+    Write-Log "Dependency check complete"
     return $true
 }
 
 function Check-DiskSpace {
-    Write-Log "检查磁盘空间..."
+    Write-Log "Checking disk space..."
     $driveLetter = (Split-Path -Qualifier (Resolve-Path $SRC_DIR)).TrimEnd(':')
     $disk = Get-PSDrive -Name $driveLetter
     $freeMB = [math]::Round($disk.Free / 1MB, 2)
 
     if ($freeMB -lt 100) {
-        Write-Log "警告: 磁盘空间不足，剩余 $freeMB MB" -Level "WARN"
+        Write-Log "Warning: Low disk space, $freeMB MB remaining" -Level "WARN"
     } else {
-        Write-Log "磁盘空间充足: $freeMB MB"
+        Write-Log "Disk space sufficient: $freeMB MB"
     }
 }
 
 function Check-Network {
-    Write-Log "检查网络连接..."
+    Write-Log "Checking network connection..."
     try {
         $response = Invoke-WebRequest -Uri "https://go.dev" -UseBasicParsing -TimeoutSec 5
         if ($response.StatusCode -eq 200) {
-            Write-Log "网络连接正常"
+            Write-Log "Network connection normal"
             return $true
         }
     } catch {
-        Write-Log "警告: 无法连接到 go.dev，依赖下载可能失败" -Level "WARN"
+        Write-Log "Warning: Cannot connect to go.dev, dependency download may fail" -Level "WARN"
     }
     return $false
 }
 
 function Clean {
-    Write-Log "清理构建目录..."
+    Write-Log "Cleaning build directories..."
     try {
         if (Test-Path $BUILD_DIR) {
             Remove-Item -Recurse -Force $BUILD_DIR -ErrorAction Stop
-            Write-Log "已清理: $BUILD_DIR"
+            Write-Log "Cleaned: $BUILD_DIR"
         }
         if (Test-Path $DIST_DIR) {
             Remove-Item -Recurse -Force $DIST_DIR -ErrorAction Stop
-            Write-Log "已清理: $DIST_DIR"
+            Write-Log "Cleaned: $DIST_DIR"
         }
-        Write-Log "清理完成"
+        Write-Log "Clean complete"
     } catch {
-        Write-Log "清理失败: $_" -Level "ERROR"
+        Write-Log "Clean failed: $_" -Level "ERROR"
         $script:EXIT_CODE = 1
         return $false
     }
@@ -109,27 +109,27 @@ function Clean {
 }
 
 function DownloadDeps {
-    Write-Log "下载依赖..."
+    Write-Log "Downloading dependencies..."
     Push-Location $APP_DIR
     try {
         go mod download
         if ($LASTEXITCODE -ne 0) {
-            Write-Log "go mod download 失败" -Level "ERROR"
+            Write-Log "go mod download failed" -Level "ERROR"
             $script:EXIT_CODE = 1
             return $false
         }
 
         go mod tidy
         if ($LASTEXITCODE -ne 0) {
-            Write-Log "go mod tidy 失败" -Level "ERROR"
+            Write-Log "go mod tidy failed" -Level "ERROR"
             $script:EXIT_CODE = 1
             return $false
         }
 
-        Write-Log "依赖下载完成"
+        Write-Log "Dependencies downloaded"
         return $true
     } catch {
-        Write-Log "依赖下载失败: $_" -Level "ERROR"
+        Write-Log "Dependency download failed: $_" -Level "ERROR"
         $script:EXIT_CODE = 1
         return $false
     } finally {
@@ -138,7 +138,7 @@ function DownloadDeps {
 }
 
 function Build {
-    Write-Log "构建主程序..."
+    Write-Log "Building main program..."
 
     try {
         $version = git describe --tags --always --dirty 2>$null
@@ -155,7 +155,7 @@ function Build {
         Pop-Location
 
         if ($buildExitCode -ne 0) {
-            Write-Log "构建失败" -Level "ERROR"
+            Write-Log "Build failed" -Level "ERROR"
             $script:EXIT_CODE = 1
             return $false
         }
@@ -163,22 +163,22 @@ function Build {
         Copy-Item -Path "$BUILD_DIR\$APP_NAME.exe" -Destination $DIST_DIR\ -Force
         if (Test-Path "$APP_DIR\configs\config.yaml") {
             Copy-Item -Path "$APP_DIR\configs\config.yaml" -Destination $DIST_DIR\ -Force
-            Write-Log "已复制配置文件"
+            Write-Log "Config file copied"
         } else {
-            Write-Log "警告: 未找到 configs/config.yaml" -Level "WARN"
+            Write-Log "Warning: configs/config.yaml not found" -Level "WARN"
         }
 
-        Write-Log "构建完成"
+        Write-Log "Build complete"
         return $true
     } catch {
-        Write-Log "构建失败: $_" -Level "ERROR"
+        Write-Log "Build failed: $_" -Level "ERROR"
         $script:EXIT_CODE = 1
         return $false
     }
 }
 
 function Zip {
-    Write-Log "打包 ZIP..."
+    Write-Log "Packaging ZIP..."
     try {
         $version = git describe --tags --always --dirty 2>$null
         if (-not $version) {
@@ -187,33 +187,33 @@ function Zip {
         $zipPath = "$DIST_DIR\$APP_NAME-$version-windows-amd64.zip"
 
         Compress-Archive -Path "$DIST_DIR\*" -DestinationPath $zipPath -Force
-        Write-Log "ZIP 包已创建: $zipPath"
+        Write-Log "ZIP package created: $zipPath"
 
         $hash = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash
         $hashPath = "$zipPath.sha256"
         $hash | Out-File $hashPath -Encoding utf8
-        Write-Log "校验和已生成: $hashPath"
+        Write-Log "Checksum generated: $hashPath"
 
         return $true
     } catch {
-        Write-Log "打包失败: $_" -Level "ERROR"
+        Write-Log "Package failed: $_" -Level "ERROR"
         $script:EXIT_CODE = 1
         return $false
     }
 }
 
 function Verify {
-    Write-Log "验证构建产物..."
+    Write-Log "Verifying build artifact..."
 
     try {
         if (-not (Test-Path "$BUILD_DIR\$APP_NAME.exe")) {
-            Write-Log "错误: 未找到构建产物" -Level "ERROR"
+            Write-Log "Error: Build artifact not found" -Level "ERROR"
             $script:EXIT_CODE = 1
             return $false
         }
 
         $fileInfo = Get-Item "$BUILD_DIR\$APP_NAME.exe"
-        Write-Log "构建产物: $($fileInfo.Name) ($($fileInfo.Length) bytes)"
+        Write-Log "Build artifact: $($fileInfo.Name) ($($fileInfo.Length) bytes)"
 
         $bytes = [System.IO.File]::ReadAllBytes("$BUILD_DIR\$APP_NAME.exe")
         $peHeader = $bytes[0x3C..0x3F]
@@ -222,15 +222,15 @@ function Verify {
         $machineValue = [BitConverter]::ToUInt16($machineType, 0)
 
         if ($machineValue -eq 0x8664) {
-            Write-Log "架构验证: x64 (正确)"
+            Write-Log "Architecture: x64 (correct)"
         } else {
-            Write-Log "警告: 架构可能不正确 (0x$($machineValue.ToString('X4')))" -Level "WARN"
+            Write-Log "Warning: Architecture may be incorrect (0x$($machineValue.ToString('X4')))" -Level "WARN"
         }
 
-        Write-Log "验证完成"
+        Write-Log "Verification complete"
         return $true
     } catch {
-        Write-Log "验证失败: $_" -Level "ERROR"
+        Write-Log "Verification failed: $_" -Level "ERROR"
         $script:EXIT_CODE = 1
         return $false
     }
@@ -271,13 +271,13 @@ try {
             Verify
         }
         default {
-            Write-Log "未知操作: $Action" -Level "ERROR"
-            Write-Log "可用操作: clean, deps, build, zip, verify, all" -Level "WARN"
+            Write-Log "Unknown action: $Action" -Level "ERROR"
+            Write-Log "Available actions: clean, deps, build, zip, verify, all" -Level "WARN"
             $script:EXIT_CODE = 1
         }
     }
 } catch {
-    Write-Log "构建失败: $_" -Level "ERROR"
+    Write-Log "Build failed: $_" -Level "ERROR"
     $script:EXIT_CODE = 1
 }
 

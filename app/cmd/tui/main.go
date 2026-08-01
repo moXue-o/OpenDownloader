@@ -11,9 +11,65 @@ import (
 	"time"
 
 	"github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 	"opendownloader/internal/apiclient"
 	"opendownloader/internal/config"
 	"opendownloader/pkg/utils"
+)
+
+var (
+	titleStyle = lipgloss.NewStyle().
+			Bold(true).
+			Foreground(lipgloss.Color("#7DD3FC")).
+			Background(lipgloss.Color("#0F172A")).
+			Padding(0, 2).
+			Border(lipgloss.RoundedBorder()).
+			BorderForeground(lipgloss.Color("#334155"))
+
+	subtitleStyle = lipgloss.NewStyle().
+			Foreground(lipgloss.Color("#94A3B8")).
+			Italic(true)
+
+	normalTaskStyle = lipgloss.NewStyle().
+				PaddingLeft(2)
+
+	activeTaskStyle = lipgloss.NewStyle().
+			Bold(true).
+			Foreground(lipgloss.Color("#FBBF24")).
+			PaddingLeft(2)
+
+	completedStyle = lipgloss.NewStyle().
+			Foreground(lipgloss.Color("#34D399")).
+			PaddingLeft(2)
+
+	failedStyle = lipgloss.NewStyle().
+			Foreground(lipgloss.Color("#F87171")).
+			PaddingLeft(2)
+
+	canceledStyle = lipgloss.NewStyle().
+			Foreground(lipgloss.Color("#94A3B8")).
+			PaddingLeft(2)
+
+	pendingStyle = lipgloss.NewStyle().
+			Foreground(lipgloss.Color("#60A5FA")).
+			PaddingLeft(2)
+
+	hintStyle = lipgloss.NewStyle().
+			Foreground(lipgloss.Color("#64748B")).
+			Italic(true)
+
+	errStyle = lipgloss.NewStyle().
+			Foreground(lipgloss.Color("#F87171")).
+			Bold(true)
+
+	inputPromptStyle = lipgloss.NewStyle().
+				Foreground(lipgloss.Color("#FBBF24")).
+				Bold(true)
+
+	emptyStyle = lipgloss.NewStyle().
+			Foreground(lipgloss.Color("#64748B")).
+			Italic(true).
+			PaddingLeft(2)
 )
 
 var (
@@ -159,6 +215,9 @@ func (m model) Init() tea.Cmd {
 }
 
 func (m model) tickRefresh() tea.Cmd {
+	if m.inputMode || m.cancelMode {
+		return nil
+	}
 	return tea.Tick(500*time.Millisecond, func(t time.Time) tea.Msg {
 		tasks, err := m.client.ListTasks()
 		if err != nil {
@@ -182,6 +241,8 @@ func statusToChinese(s string) string {
 		return "已完成"
 	case "failed":
 		return "失败"
+	case "connection_error":
+		return "无法连接"
 	case "canceled":
 		return "已取消"
 	default:
@@ -202,34 +263,117 @@ func formatSpeed(speed int64) string {
 	return fmt.Sprintf("%.2f MB/s", float64(speed)/(1024*1024))
 }
 
+func formatSize(size int64) string {
+	if size <= 0 {
+		return ""
+	}
+	if size < 1024 {
+		return fmt.Sprintf("%d B", size)
+	}
+	if size < 1024*1024 {
+		return fmt.Sprintf("%.1f KB", float64(size)/1024)
+	}
+	if size < 1024*1024*1024 {
+		return fmt.Sprintf("%.1f MB", float64(size)/(1024*1024))
+	}
+	return fmt.Sprintf("%.2f GB", float64(size)/(1024*1024*1024))
+}
+
+func progressBar(progress int, width int) string {
+	if progress < 0 {
+		progress = 0
+	}
+	if progress > 100 {
+		progress = 100
+	}
+	filled := progress * width / 100
+	if filled > width {
+		filled = width
+	}
+	return strings.Repeat("█", filled) + strings.Repeat("░", width-filled)
+}
+
+func statusBadge(status string) string {
+	switch status {
+	case "downloading":
+		return "[下载中]"
+	case "connecting":
+		return "[连接中]"
+	case "pending":
+		return "[等待中]"
+	case "completed":
+		return "[已完成]"
+	case "failed":
+		return "[失败]"
+	case "connection_error":
+		return "[无法连接]"
+	case "canceled":
+		return "[已取消]"
+	case "paused":
+		return "[已暂停]"
+	default:
+		return "[未知]"
+	}
+}
+
+func taskStyle(status string) lipgloss.Style {
+	switch status {
+	case "downloading", "connecting":
+		return activeTaskStyle
+	case "completed":
+		return completedStyle
+	case "failed", "connection_error":
+		return failedStyle
+	case "canceled", "paused":
+		return canceledStyle
+	case "pending":
+		return pendingStyle
+	default:
+		return normalTaskStyle
+	}
+}
+
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case refreshMsg:
-		m.tasks = msg.tasks
+		if !m.inputMode && !m.cancelMode {
+			m.tasks = msg.tasks
+		}
 		return m, m.tickRefresh()
 	case tea.KeyMsg:
 		if m.inputMode {
 			switch msg.String() {
 			case "enter":
 				m.inputURL = strings.TrimSpace(m.inputURL)
-				if m.inputURL != "" {
-					filename := utils.FilenameFromURL(m.inputURL)
-					if filename == "" {
-						filename = "download"
-					}
-					if _, err := m.client.AddTask(m.inputURL, filename); err != nil {
-						m.err = err
-					} else {
-						m.err = nil
-						tasks, _ := m.client.ListTasks()
-						m.tasks = toTaskItems(tasks)
-					}
+				if m.inputURL == "" {
+					m.inputMode = false
+					m.inputURL = ""
+					return m, tea.Batch(tea.ClearScreen, m.tickRefresh())
+				}
+				if !utils.IsValidURL(m.inputURL) {
+					m.err = fmt.Errorf("地址不合法")
+					m.inputMode = false
+					m.inputURL = ""
+					return m, tea.Batch(tea.ClearScreen, m.tickRefresh())
+				}
+				filename := utils.FilenameFromURL(m.inputURL)
+				if filename == "" {
+					filename = "download"
+				}
+				if _, err := m.client.AddTask(m.inputURL, filename); err != nil {
+					m.err = err
+				} else {
+					m.err = nil
+					tasks, _ := m.client.ListTasks()
+					m.tasks = toTaskItems(tasks)
 				}
 				m.inputMode = false
 				m.inputURL = ""
+				return m, tea.Batch(tea.ClearScreen, m.tickRefresh())
 			case "esc":
 				m.inputMode = false
 				m.inputURL = ""
+				return m, tea.Batch(tea.ClearScreen, m.tickRefresh())
 			case "backspace":
 				if len(m.inputURL) > 0 {
 					m.inputURL = m.inputURL[:len(m.inputURL)-1]
@@ -262,9 +406,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 				m.cancelMode = false
 				m.cancelID = ""
+				return m, tea.Batch(tea.ClearScreen, m.tickRefresh())
 			case "esc":
 				m.cancelMode = false
 				m.cancelID = ""
+				return m, tea.Batch(tea.ClearScreen, m.tickRefresh())
 			case "backspace":
 				if len(m.cancelID) > 0 {
 					m.cancelID = m.cancelID[:len(m.cancelID)-1]
@@ -289,9 +435,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case "a":
 				m.inputMode = true
 				m.inputURL = ""
+				return m, tea.ClearScreen
 			case "c":
 				m.cancelMode = true
 				m.cancelID = ""
+				return m, tea.ClearScreen
 			}
 		}
 	case tea.WindowSizeMsg:
@@ -303,51 +451,128 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m model) View() string {
-	s := fmt.Sprintf("OpenDownloader v%s\n\n", version)
+	var b strings.Builder
 
-	if m.err != nil {
-		s += fmt.Sprintf("错误: %v\n", m.err)
+	w := m.width
+	if w < 80 {
+		w = 80
 	}
 
-	s += "任务列表:\n"
+	title := titleStyle.Render(fmt.Sprintf(" OpenDownloader v%s ", version))
+	b.WriteString(fullWidth(title, w))
+	b.WriteString("\n")
+
+	activeCount := 0
+	for _, t := range m.tasks {
+		if t.Status == "downloading" || t.Status == "connecting" {
+			activeCount++
+		}
+	}
+	subtitle := subtitleStyle.Render(fmt.Sprintf("多线程分段下载器 · %d 个任务 · %d 个进行中", len(m.tasks), activeCount))
+	b.WriteString(fullWidth(subtitle, w))
+	b.WriteString("\n\n")
+
+	if m.err != nil {
+		errLine := errStyle.Render(fmt.Sprintf("✗ 错误: %v", m.err))
+		b.WriteString(fullWidth(errLine, w))
+		b.WriteString("\n\n")
+	}
+
 	if len(m.tasks) == 0 {
-		s += "  暂无任务\n"
+		emptyLine := emptyStyle.Render("● 暂无任务，按 'a' 添加下载")
+		b.WriteString(fullWidth(emptyLine, w))
+		b.WriteString("\n")
 	} else {
+		b.WriteString(fullWidth(lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#CBD5E1")).Render("  任务列表"), w))
+		b.WriteString("\n")
+		b.WriteString(fullWidth(lipgloss.NewStyle().Foreground(lipgloss.Color("#334155")).Render("  ─────────────────────────────────────────"), w))
+		b.WriteString("\n")
 		for _, task := range m.tasks {
-			speedStr := ""
-			if task.Status == "downloading" {
-				if task.Speed > 0 {
-					speedStr = " " + formatSpeed(task.Speed)
+			style := taskStyle(task.Status)
+			badge := statusBadge(task.Status)
+
+			var line string
+			if task.Status == "downloading" || task.Status == "connecting" {
+				pbar := progressBar(task.Progress, 20)
+				speedStr := ""
+				if task.Status == "downloading" && task.Speed > 0 {
+					speedStr = "  " + formatSpeed(task.Speed)
 				}
-			}
-			if task.Status == "connecting" {
-				s += fmt.Sprintf("  [%d] %s - %s (连接中)%s\n",
+				sizeStr := ""
+				if task.TotalSize > 0 {
+					sizeStr = fmt.Sprintf("  %s / %s",
+						formatSize(task.Downloaded),
+						formatSize(task.TotalSize))
+				}
+				line = fmt.Sprintf("#%d  %s  %s %d%%  %s%s%s",
 					task.ID,
-					task.URL,
-					statusToChinese(task.Status),
+					task.FileName,
+					pbar,
+					task.Progress,
+					badge,
+					sizeStr,
 					speedStr,
+				)
+			} else if task.Status == "completed" {
+				sizeStr := ""
+				if task.TotalSize > 0 {
+					sizeStr = "  " + formatSize(task.TotalSize)
+				}
+				line = fmt.Sprintf("#%d  %s  %s%s",
+					task.ID,
+					task.FileName,
+					badge,
+					sizeStr,
 				)
 			} else {
-				s += fmt.Sprintf("  [%d] %s - %s (%d%%)%s\n",
+				sizeStr := ""
+				if task.TotalSize > 0 {
+					sizeStr = "  " + formatSize(task.TotalSize)
+				}
+				line = fmt.Sprintf("#%d  %s  %s%s",
 					task.ID,
-					task.URL,
-					statusToChinese(task.Status),
-					task.Progress,
-					speedStr,
+					task.FileName,
+					badge,
+					sizeStr,
 				)
 			}
+			b.WriteString(fullWidth(style.Render(line), w))
+			b.WriteString("\n")
 		}
 	}
 
+	b.WriteString(strings.Repeat(" ", w))
+	b.WriteString("\n")
 	if m.inputMode {
-		s += fmt.Sprintf("\n输入下载 URL: %s█\n", m.inputURL)
-		s += "按 Enter 确认, Esc 取消"
+		line1 := inputPromptStyle.Render(fmt.Sprintf("▼ 添加任务 - 输入 URL: %s█", m.inputURL))
+		b.WriteString(fullWidth(line1, w))
+		b.WriteString("\n")
+		line2 := hintStyle.Render("  Enter 确认 · Esc 取消")
+		b.WriteString(fullWidth(line2, w))
 	} else if m.cancelMode {
-		s += fmt.Sprintf("\n取消模式 - 输入要取消的任务ID: %s█\n", m.cancelID)
-		s += "按 Enter 确认, Esc 退出"
+		line1 := inputPromptStyle.Render(fmt.Sprintf("▼ 取消任务 - 输入 ID: %s█", m.cancelID))
+		b.WriteString(fullWidth(line1, w))
+		b.WriteString("\n")
+		line2 := hintStyle.Render("  Enter 确认 · Esc 取消")
+		b.WriteString(fullWidth(line2, w))
 	} else {
-		s += "\n按 'a' 添加任务, 'c' 取消任务, 'r' 刷新, 'q' 退出"
+		line1 := hintStyle.Render("  [a] 添加任务   [c] 取消任务   [r] 刷新   [q] 退出")
+		b.WriteString(fullWidth(line1, w))
+		b.WriteString("\n")
+		b.WriteString(strings.Repeat(" ", w))
+	}
+	b.WriteString("\n")
+
+	if m.height > 0 {
+		lines := strings.Count(b.String(), "\n")
+		for i := lines; i < m.height; i++ {
+			b.WriteString(strings.Repeat(" ", w) + "\n")
+		}
 	}
 
-	return s
+	return b.String()
+}
+
+func fullWidth(s string, width int) string {
+	return lipgloss.PlaceHorizontal(width, lipgloss.Left, s)
 }

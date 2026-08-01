@@ -12,6 +12,7 @@ const (
 	StatusFailed
 	StatusCanceled
 	StatusConnecting
+	StatusConnectionError
 )
 
 func (s TaskStatus) String() string {
@@ -30,6 +31,8 @@ func (s TaskStatus) String() string {
 		return "canceled"
 	case StatusConnecting:
 		return "connecting"
+	case StatusConnectionError:
+		return "connection_error"
 	default:
 		return "unknown"
 	}
@@ -51,6 +54,8 @@ func TaskStatusFromString(s string) TaskStatus {
 		return StatusCanceled
 	case "connecting", "连接中":
 		return StatusConnecting
+	case "connection_error", "无法连接":
+		return StatusConnectionError
 	default:
 		return StatusPending
 	}

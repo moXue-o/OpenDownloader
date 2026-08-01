@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net"
+	nethttp "net/http"
 	"os"
 	"path/filepath"
 	"sort"
@@ -284,6 +287,27 @@ func (s *Scheduler) processTask(task *types.Task) {
 		zap.Uint("id", task.ID),
 		zap.String("url", task.URL),
 	)
+
+	// 连接探测：快速校验服务器是否可达，连不上直接标记为无法连接
+	if err := probeConnection(s.ctx, task.URL); err != nil {
+		s.logger.Warn("connection probe failed",
+			zap.Uint("id", task.ID),
+			zap.String("url", task.URL),
+			zap.Error(err),
+		)
+		task.Status = types.StatusConnectionError
+		task.Error = err.Error()
+		s.db.UpdateTask(task)
+		s.notifyStatus(task.ID, types.StatusConnectionError)
+
+		s.mu.Lock()
+		delete(s.tasks, task.ID)
+		delete(s.taskCancels, task.ID)
+		delete(s.canceledIDs, task.ID)
+		delete(s.speedCache, task.ID)
+		s.mu.Unlock()
+		return
+	}
 
 	tempDir := filepath.Join(os.TempDir(), "opendownloader", fmt.Sprintf("task_%d", task.ID))
 	os.MkdirAll(tempDir, 0755)
@@ -566,4 +590,43 @@ func (s *Scheduler) notifyStatus(taskID uint, status types.TaskStatus) {
 	case s.statusEvents <- evt:
 	default:
 	}
+}
+
+// probeConnection 快速探测目标 URL 是否可达。
+// 通过发送一个带 Range: bytes=0-0 的 GET 请求来校验服务器连通性，
+// 只要能收到 HTTP 响应（任意状态码）即视为可连接；
+// DNS 解析失败、TCP 连接失败、TLS 握手失败等网络错误视为无法连接。
+func probeConnection(ctx context.Context, rawURL string) error {
+	probeCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+
+	req, err := nethttp.NewRequestWithContext(probeCtx, nethttp.MethodGet, rawURL, nil)
+	if err != nil {
+		return fmt.Errorf("无效的 URL: %w", err)
+	}
+	req.Header.Set("Range", "bytes=0-0")
+	req.Header.Set("User-Agent", "OpenDownloader/1.0")
+
+	transport := &nethttp.Transport{
+		DialContext: (&net.Dialer{
+			Timeout: 8 * time.Second,
+		}).DialContext,
+		TLSHandshakeTimeout:   8 * time.Second,
+		ResponseHeaderTimeout: 12 * time.Second,
+	}
+	client := &nethttp.Client{
+		Transport: transport,
+		// 不跟随重定向也无所谓，能收到响应即可
+		CheckRedirect: func(req *nethttp.Request, via []*nethttp.Request) error {
+			return nethttp.ErrUseLastResponse
+		},
+	}
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return fmt.Errorf("无法连接到服务器: %w", err)
+	}
+	defer resp.Body.Close()
+	io.Copy(io.Discard, io.LimitReader(resp.Body, 1024))
+	return nil
 }

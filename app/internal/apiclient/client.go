@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -73,6 +75,11 @@ func (c *Client) AddTask(url, fileName string) (uint, error) {
 		return 0, err
 	}
 	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		respBody, _ := io.ReadAll(resp.Body)
+		return 0, fmt.Errorf("%s", strings.TrimSpace(string(respBody)))
+	}
 
 	var result struct {
 		Success bool `json:"success"`

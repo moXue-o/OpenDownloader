@@ -36,8 +36,9 @@ release/dist/
 Thumbs.db
 
 # Application data
-data/
+app/data/
 downloads/
+app/logs/
 logs/
 *.db
 *.db-journal
